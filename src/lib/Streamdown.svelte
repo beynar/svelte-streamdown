@@ -82,6 +82,18 @@
 
 	const source = $derived(normalizeHtmlIndentation ? dedentHtml(content) : content);
 
+	// Computed once per theme change, not once per read. Every element reads
+	// `streamdown.theme.<key>` — several times each, ~97 sites in all — and
+	// `mergeTheme` walks and reallocates the whole theme on every call, so a
+	// plain getter re-merged it linearly in the size of the document (two full
+	// merges per element). This also makes the object referentially stable,
+	// which a getter returning a fresh `{...base}` never was.
+	const resolvedTheme = $derived(
+		shouldMergeTheme
+			? mergeTheme(theme, baseTheme)
+			: theme || (baseTheme === 'shadcn' ? shadcnTheme : theme)
+	);
+
 	// The context lives here, not in the `streamdown` prop: a parent that spreads its props re-applies
 	// all of them on any change, `streamdown: undefined` included, and that would take it away.
 	const context = new StreamdownContext({
@@ -119,9 +131,7 @@
 			return snippets;
 		},
 		get theme() {
-			return shouldMergeTheme
-				? mergeTheme(theme, baseTheme)
-				: theme || (baseTheme === 'shadcn' ? shadcnTheme : theme);
+			return resolvedTheme;
 		},
 		get baseTheme() {
 			return baseTheme;

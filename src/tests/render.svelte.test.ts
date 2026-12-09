@@ -155,6 +155,32 @@ describe('streaming animation', () => {
 		expect(animated(added), 'a paste-sized append renders plain').toBe(0);
 		expect(animated(container), 'no new animated spans anywhere').toBeLessThanOrEqual(before);
 	});
+
+	test('a wrapped line starts at the left edge while animated', async () => {
+		const { container } = render(Streamdown, {
+			content: 'Streaming text arrives one chunk at a time and wraps across several lines.',
+			animation: { enabled: true, animateOnMount: true }
+		});
+		const paragraph = container.querySelector('[data-streamdown-paragraph]') as HTMLElement;
+		paragraph.getAnimations({ subtree: true }).forEach((a) => a.finish());
+		// The left edge of each rendered line. A space in its own inline-block span
+		// is placed at the start of the next line and shifts that line right.
+		const lineStarts = () => {
+			const starts = new Map<number, number>();
+			for (const word of paragraph.querySelectorAll('span')) {
+				const rect = word.getBoundingClientRect();
+				if (!word.textContent?.trim() || rect.width === 0) continue;
+				const line = globalThis.Math.round(rect.top);
+				starts.set(line, globalThis.Math.min(starts.get(line) ?? Infinity, rect.left));
+			}
+			return [...starts.values()];
+		};
+		const left = paragraph.getBoundingClientRect().left;
+		for (let width = 120; width <= 320; width++) {
+			paragraph.style.width = `${width}px`;
+			expect(lineStarts(), `line starts at ${width}px`).toEqual(lineStarts().map(() => left));
+		}
+	});
 });
 
 describe('line numbers', () => {

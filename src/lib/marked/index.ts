@@ -1,11 +1,12 @@
 import {
 	Lexer,
+	Marked,
 	Tokenizer,
+	type MarkedExtension,
 	type MarkedToken,
 	type RendererExtensionFunction,
 	type Token,
 	type TokenizerExtensionFunction,
-	type TokenizerObject,
 	type TokenizerStartFunction,
 	type TokenizerThis,
 	type Tokens,
@@ -46,9 +47,6 @@ export type GenericToken = {
 	tokens?: Token[];
 } & Record<string, any>;
 
-/** A Marked emphasis tokenizer override. Return false to use the default tokenizer. */
-export type EmphasisTokenizer = NonNullable<TokenizerObject['emStrong']>;
-
 export type Extension = {
 	name: string;
 	level: 'block' | 'inline';
@@ -60,6 +58,9 @@ export type Extension = {
 	start?: TokenizerStartFunction;
 	applyInBlockParsing?: boolean;
 };
+
+/** A Streamdown token extension or a standard Marked tokenizer override. */
+export type StreamdownExtension = Extension | { marked: Pick<MarkedExtension, 'tokenizer'> };
 
 /**
  * A fenced code block. `lang` is the first word of the info string; everything
@@ -161,18 +162,7 @@ class StreamdownTokenizer extends Tokenizer {
 	}
 }
 
-class CustomEmphasisTokenizer extends StreamdownTokenizer {
-	constructor(private readonly emphasisTokenizer: EmphasisTokenizer) {
-		super();
-	}
-
-	override emStrong(src: string, maskedSrc: string, prevChar?: string) {
-		const token = this.emphasisTokenizer.call(this, src, maskedSrc, prevChar);
-		return token === false ? super.emStrong(src, maskedSrc, prevChar) : token;
-	}
-}
-
-const parseExtensions = (...extensions: Extension[]) => {
+const parseExtensions = (...extensions: StreamdownExtension[]) => {
 	const options: {
 		gfm: boolean;
 		tokenizer: Tokenizer;
@@ -197,12 +187,22 @@ const parseExtensions = (...extensions: Extension[]) => {
 		}
 	};
 
-	extensions.forEach(({ level, name, tokenizer, ...rest }) => {
-		if ('start' in rest && rest.start) {
+	let marked: Marked | undefined;
+	for (const extension of extensions) {
+		if ('marked' in extension) {
+			if (extension.marked.tokenizer) {
+				marked ??= new Marked().setOptions({ tokenizer: options.tokenizer });
+				marked.use({ tokenizer: extension.marked.tokenizer });
+			}
+			continue;
+		}
+
+		const { level, tokenizer, start } = extension;
+		if (start) {
 			if (level === 'block') {
-				options.extensions.startBlock!.push(rest.start as TokenizerStartFunction);
+				options.extensions.startBlock!.push(start);
 			} else {
-				options.extensions.startInline!.push(rest.start as TokenizerStartFunction);
+				options.extensions.startInline!.push(start);
 			}
 		}
 		if (tokenizer) {
@@ -212,7 +212,7 @@ const parseExtensions = (...extensions: Extension[]) => {
 				options.extensions.inline.push(tokenizer);
 			}
 		}
-	});
+	}
 
 	return options;
 };
@@ -225,7 +225,7 @@ type LexerOptions = ReturnType<typeof parseExtensions>;
 // regexes on every streamed chunk. The cached object carries one shared
 // Tokenizer whose `lexer` back-pointer marked re-stamps per Lexer construction —
 // safe only because lexing is synchronous and never re-entrant across documents.
-type OptionsCache = WeakMap<TagMatchers, WeakMap<Extension[], LexerOptions>>;
+type OptionsCache = WeakMap<TagMatchers, WeakMap<StreamdownExtension[], LexerOptions>>;
 
 // Stand-in key for "no user extensions" so both cache levels stay WeakMaps —
 // the `extensions = []` default allocates a fresh array on every call.
@@ -234,7 +234,7 @@ const NO_EXTENSIONS: Extension[] = [];
 const cached = (
 	cache: OptionsCache,
 	tags: TagMatchers,
-	extensions: Extension[],
+	extensions: StreamdownExtension[],
 	build: () => LexerOptions
 ): LexerOptions => {
 	let byExtensions = cache.get(tags);
@@ -251,7 +251,7 @@ const blockOptionsCache: OptionsCache = new WeakMap();
 const lexOptionsWithoutCitationsCache: OptionsCache = new WeakMap();
 
 const getLexOptions = (
-	extensions: Extension[],
+	extensions: StreamdownExtension[],
 	tags: TagMatchers,
 	citations: boolean
 ): LexerOptions =>
@@ -264,12 +264,13 @@ const getLexOptions = (
 		)
 	);
 
-const getBlockOptions = (extensions: Extension[], tags: TagMatchers): LexerOptions =>
+const getBlockOptions = (extensions: StreamdownExtension[], tags: TagMatchers): LexerOptions =>
 	cached(blockOptionsCache, tags, extensions, () =>
 		parseExtensions(
 			...defaultBlockExtensions(tags),
 			...extensions.filter(
-				({ level, applyInBlockParsing }) => level === 'block' && applyInBlockParsing
+				(extension) =>
+					'marked' in extension || (extension.level === 'block' && extension.applyInBlockParsing)
 			)
 		)
 	);
@@ -322,33 +323,18 @@ const limitDepth = (
 		return token;
 	});
 
-const emphasisTokenizers = new WeakMap<EmphasisTokenizer, CustomEmphasisTokenizer>();
-
-const getEmphasisTokenizer = (override: EmphasisTokenizer) => {
-	let tokenizer = emphasisTokenizers.get(override);
-	if (!tokenizer) {
-		tokenizer = new CustomEmphasisTokenizer(override);
-		emphasisTokenizers.set(override, tokenizer);
-	}
-	return tokenizer;
-};
-
 const lexWith = (
 	read: (lexer: Lexer, markdown: string) => StreamdownToken[],
 	markdown: string,
-	extensions: Extension[],
+	extensions: StreamdownExtension[],
 	tags: TagMatchers,
-	citations: boolean,
-	emphasisTokenizer?: EmphasisTokenizer
+	citations: boolean
 ): StreamdownToken[] => {
 	try {
-		const options = getLexOptions(extensions, tags, citations);
-		const lexer = new Lexer(
-			emphasisTokenizer
-				? { ...options, tokenizer: getEmphasisTokenizer(emphasisTokenizer) }
-				: options
+		return limitDepth(
+			read(new Lexer(getLexOptions(extensions, tags, citations)), markdown),
+			DEPTH_LIMIT
 		);
-		return limitDepth(read(lexer, markdown), DEPTH_LIMIT);
 	} catch (error) {
 		// The lexer recurses too. Too deep for it is text that is too deep to be anything else.
 		if (error instanceof RangeError) return [plainText(markdown)];
@@ -366,22 +352,18 @@ const readInline = (lexer: Lexer, markdown: string) =>
 
 export const lex = (
 	markdown: string,
-	extensions: Extension[] = [],
+	extensions: StreamdownExtension[] = [],
 	tags: TagMatchers = DEFAULT_TAGS,
-	citations = true,
-	emphasisTokenizer?: EmphasisTokenizer
-): StreamdownToken[] =>
-	lexWith(readBlocks, markdown, extensions, tags, citations, emphasisTokenizer);
+	citations = true
+): StreamdownToken[] => lexWith(readBlocks, markdown, extensions, tags, citations);
 
 /** Inline tokens only: a heading or a list marker in `markdown` stays literal text. */
 export const lexInline = (
 	markdown: string,
-	extensions: Extension[] = [],
+	extensions: StreamdownExtension[] = [],
 	tags: TagMatchers = DEFAULT_TAGS,
-	citations = true,
-	emphasisTokenizer?: EmphasisTokenizer
-): StreamdownToken[] =>
-	lexWith(readInline, markdown, extensions, tags, citations, emphasisTokenizer);
+	citations = true
+): StreamdownToken[] => lexWith(readInline, markdown, extensions, tags, citations);
 
 /**
  * Opaque incremental state for `parseBlocks`. Create one per Streamdown
@@ -462,9 +444,9 @@ class SplitLexer extends Lexer {
 	}
 }
 
-const blockTokensOf = (markdown: string, extensions: Extension[], tags: TagMatchers) => {
+const blockTokensOf = (markdown: string, options: LexerOptions) => {
 	try {
-		return new SplitLexer(getBlockOptions(extensions, tags)).blockTokens(markdown, []);
+		return new SplitLexer(options).blockTokens(markdown, []);
 	} catch (error) {
 		// One block, for `lex` to deal with.
 		if (error instanceof RangeError) return [{ type: 'paragraph', raw: markdown, text: markdown }];
@@ -533,9 +515,11 @@ const updateKind = (
 	return length - previousLength > BULK_APPEND_CHARS ? 'bulk' : 'stream';
 };
 
+const cachedBlockOptions = new WeakMap<ParseBlocksCache, LexerOptions>();
+
 export const parseBlocks = (
 	markdown: string,
-	extensions: Extension[] = [],
+	extensions: StreamdownExtension[] = [],
 	cache?: ParseBlocksCache,
 	tags: TagMatchers = DEFAULT_TAGS
 ): string[] => {
@@ -543,8 +527,14 @@ export const parseBlocks = (
 	// by the same probe the fast path uses, so the contiguity fallback below still
 	// counts as an append for the animation's purposes.
 	let isAppend = false;
+	const options = getBlockOptions(extensions, tags);
 	const previousLength = cache?.content.length ?? 0;
-	if (cache && cache.content.length > 0 && markdown.length > cache.content.length) {
+	if (
+		cache &&
+		cachedBlockOptions.get(cache) === options &&
+		previousLength > 0 &&
+		markdown.length > previousLength
+	) {
 		// Append-only update: seal everything except the last SEAL_SLACK rendered
 		// blocks and re-lex only the tail. offsets[] are prefix sums over raws, so
 		// the seal point costs one array read instead of a running sum.
@@ -558,7 +548,7 @@ export const parseBlocks = (
 
 		if (appendable(markdown, cache, cut, offset)) {
 			isAppend = true;
-			const tailTokens = blockTokensOf(markdown.slice(offset), extensions, tags);
+			const tailTokens = blockTokensOf(markdown.slice(offset), options);
 			let tailLength = 0;
 			for (const token of tailTokens) tailLength += token.raw.length;
 
@@ -597,8 +587,9 @@ export const parseBlocks = (
 	}
 
 	// Full parse (first call, non-append update, or contiguity fallback).
-	const tokens = blockTokensOf(markdown, extensions, tags);
+	const tokens = blockTokensOf(markdown, options);
 	if (cache) {
+		cachedBlockOptions.set(cache, options);
 		cache.raws.length = 0;
 		cache.keep.length = 0;
 		cache.offsets.length = 1;

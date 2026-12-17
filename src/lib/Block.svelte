@@ -39,8 +39,7 @@
 			complete ? completeMarkdown(block.trim(), { tags: streamdown.tags, live }) : block,
 			streamdown.extensions,
 			streamdown.tags,
-			citations,
-			streamdown.emphasisTokenizer
+			citations
 		);
 		// Decided when this block's text changes and deliberately not tracked: a
 		// bulk update renders plain, and the next streamed chunk must not

@@ -1,5 +1,11 @@
 import { expect, describe, test } from 'vitest';
-import { parseBlocks, createParseBlocksCache, compileTags, lex } from '../lib/marked/index.js';
+import {
+	parseBlocks,
+	createParseBlocksCache,
+	compileTags,
+	lex,
+	type StreamdownExtension
+} from '../lib/marked/index.js';
 import { normalizeHtmlIndentation } from '../lib/utils/normalize-html-indentation.js';
 
 // Property: streaming a document through parseBlocks with an incremental cache
@@ -264,4 +270,27 @@ describe('lastUpdate', () => {
 		parseBlocks('Paragraph one.', [], cache);
 		expect(cache.lastUpdate).toBe('bulk');
 	});
+});
+
+test('rebuilds sealed blocks when Marked tokenizer overrides change', () => {
+	const cache = createParseBlocksCache();
+	const content = '# Heading\n\nSecond\n\nThird\n\nFourth\n\nFifth';
+	const next = content + ' paragraph';
+	const extensions: StreamdownExtension[] = [
+		{
+			marked: {
+				tokenizer: {
+					heading(src) {
+						const raw = /^# Heading\n\nSecond\n\n/.exec(src)?.[0];
+						return raw ? { type: 'heading', raw, depth: 1, text: 'Heading', tokens: [] } : false;
+					}
+				}
+			}
+		}
+	];
+
+	expect(parseBlocks(content, [], cache).slice(0, 2)).toEqual(['# Heading', 'Second']);
+	const expected = parseBlocks(next, extensions);
+	expect(expected[0]).toBe('# Heading\n\nSecond\n\n');
+	expect(parseBlocks(next, extensions, cache)).toEqual(expected);
 });

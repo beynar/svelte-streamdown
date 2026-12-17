@@ -45,7 +45,6 @@
 		icons,
 		children,
 		extensions,
-		emphasisTokenizer,
 		sources,
 		inlineCitationsMode = 'carousel',
 		mdxComponents,
@@ -229,9 +228,6 @@
 		},
 		get extensions() {
 			return extensions;
-		},
-		get emphasisTokenizer() {
-			return emphasisTokenizer;
 		},
 		get icons() {
 			return icons;

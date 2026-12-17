@@ -25,7 +25,7 @@ export { theme, shadcnTheme, mergeTheme, type Theme } from './theme.js';
 export {
 	type CodeToken,
 	type Extension,
-	type EmphasisTokenizer,
+	type StreamdownExtension,
 	type StreamdownToken,
 	type TagMatchers,
 	compileTags,

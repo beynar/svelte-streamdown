@@ -191,6 +191,7 @@ import type {
 	TD,
 	TH,
 	Extension,
+	EmphasisTokenizer,
 	GenericToken,
 	CitationToken,
 	MdxToken,
@@ -411,6 +412,8 @@ export type StreamdownProps<Source extends Record<string, any> = Record<string, 
 		check?: Snippet;
 	};
 	extensions?: Extension[];
+	/** Override Marked’s emphasis and strong-emphasis tokenizer. Return false to fall back. */
+	emphasisTokenizer?: EmphasisTokenizer;
 	/**
 	 * Extra tag names the MDX tokenizer accepts on top of PascalCase, so
 	 * `<ai-thinking>**bold**</ai-thinking>` becomes a component with parsed

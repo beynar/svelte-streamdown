@@ -866,6 +866,7 @@ v4 replaces shiki with `@tanstack/highlight`. Highlighting is now synchronous, r
 | `animation.tokenize`       | `'word' \| 'char'`                                                               | `'word'`               | Tokenization method for text animations                                                                                                                                                                                           |
 | `animation.animateOnMount` | `boolean`                                                                        | `false`                | Run the token animation on mount or not, useful if you render the Streamdown component in the same time as the first token is receive from the LLM                                                                                |
 | `extensions`               | `Array<Extension>`                                                               | `[]`                   | Custom marked tokenizers to render special markdown blocks or inline tokens                                                                                                                                                       |
+| `emphasisTokenizer`        | `EmphasisTokenizer`                                                              | -                      | Override Marked’s inline emphasis tokenizer. Return `false` to fall back to Marked.                                                                                                                                               |
 | `mdxComponents`            | `Record<string, Component>`                                                      | `{}`                   | Map of MDX component names to Svelte components (e.g., `{ Card, Button }`)                                                                                                                                                        |
 | `customTags`               | `string[]`                                                                       | `[]`                   | Extra tag names the MDX tokenizer accepts on top of PascalCase, so `<ai-thinking>` becomes a component instead of a raw HTML block. Keys of `mdxComponents` are allowed automatically — see [Component Naming](#component-naming) |
 | `literalTagContent`        | `string[]`                                                                       | `[]`                   | Tags whose children render verbatim: no markdown parsing, `**` and `_` left exactly as written. Listing a tag here also allows it, like `customTags`                                                                              |
@@ -1345,6 +1346,24 @@ An extension is an object that has a `name`, a `level` and a `tokenizer` functio
 - `tokenizer`: The tokenizer function, see [marked](https://github.com/markedjs/marked) for more information
 
 To render the extension custom tokens, you can then simply use the `children` snippet.
+
+### CJK emphasis
+
+Use [`marked-cjk-friendly`](https://github.com/tats-u/markdown-cjk-friendly/tree/main/packages/marked-cjk-friendly) to recognize emphasis next to Chinese, Japanese, and Korean punctuation. Pass its `emStrong` tokenizer to `emphasisTokenizer`:
+
+```svelte
+<script lang="ts">
+	import { Streamdown } from 'svelte-streamdown';
+	import markedCjkFriendly from 'marked-cjk-friendly';
+
+	const emphasisTokenizer = markedCjkFriendly().tokenizer?.emStrong;
+	const content = '以**弥鹿（Mideer）**为代表';
+</script>
+
+<Streamdown {content} {emphasisTokenizer} />
+```
+
+The override applies to both streaming and static rendering. Returning `false` delegates to Marked, following its tokenizer override convention.
 
 ### Example
 

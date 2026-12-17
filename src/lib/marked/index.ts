@@ -5,6 +5,7 @@ import {
 	type RendererExtensionFunction,
 	type Token,
 	type TokenizerExtensionFunction,
+	type TokenizerObject,
 	type TokenizerStartFunction,
 	type TokenizerThis,
 	type Tokens,
@@ -44,6 +45,9 @@ export type GenericToken = {
 	raw: string;
 	tokens?: Token[];
 } & Record<string, any>;
+
+/** A Marked emphasis tokenizer override. Return false to use the default tokenizer. */
+export type EmphasisTokenizer = NonNullable<TokenizerObject['emStrong']>;
 
 export type Extension = {
 	name: string;
@@ -154,6 +158,17 @@ class StreamdownTokenizer extends Tokenizer {
 	override del(src: string, maskedSrc: string, prevChar?: string) {
 		if (src.charCodeAt(0) !== 126 /* ~ */ || src.charCodeAt(1) !== 126) return;
 		return super.del(src, maskedSrc, prevChar);
+	}
+}
+
+class CustomEmphasisTokenizer extends StreamdownTokenizer {
+	constructor(private readonly emphasisTokenizer: EmphasisTokenizer) {
+		super();
+	}
+
+	override emStrong(src: string, maskedSrc: string, prevChar?: string) {
+		const token = this.emphasisTokenizer.call(this, src, maskedSrc, prevChar);
+		return token === false ? super.emStrong(src, maskedSrc, prevChar) : token;
 	}
 }
 
@@ -307,18 +322,33 @@ const limitDepth = (
 		return token;
 	});
 
+const emphasisTokenizers = new WeakMap<EmphasisTokenizer, CustomEmphasisTokenizer>();
+
+const getEmphasisTokenizer = (override: EmphasisTokenizer) => {
+	let tokenizer = emphasisTokenizers.get(override);
+	if (!tokenizer) {
+		tokenizer = new CustomEmphasisTokenizer(override);
+		emphasisTokenizers.set(override, tokenizer);
+	}
+	return tokenizer;
+};
+
 const lexWith = (
 	read: (lexer: Lexer, markdown: string) => StreamdownToken[],
 	markdown: string,
 	extensions: Extension[],
 	tags: TagMatchers,
-	citations: boolean
+	citations: boolean,
+	emphasisTokenizer?: EmphasisTokenizer
 ): StreamdownToken[] => {
 	try {
-		return limitDepth(
-			read(new Lexer(getLexOptions(extensions, tags, citations)), markdown),
-			DEPTH_LIMIT
+		const options = getLexOptions(extensions, tags, citations);
+		const lexer = new Lexer(
+			emphasisTokenizer
+				? { ...options, tokenizer: getEmphasisTokenizer(emphasisTokenizer) }
+				: options
 		);
+		return limitDepth(read(lexer, markdown), DEPTH_LIMIT);
 	} catch (error) {
 		// The lexer recurses too. Too deep for it is text that is too deep to be anything else.
 		if (error instanceof RangeError) return [plainText(markdown)];
@@ -338,16 +368,20 @@ export const lex = (
 	markdown: string,
 	extensions: Extension[] = [],
 	tags: TagMatchers = DEFAULT_TAGS,
-	citations = true
-): StreamdownToken[] => lexWith(readBlocks, markdown, extensions, tags, citations);
+	citations = true,
+	emphasisTokenizer?: EmphasisTokenizer
+): StreamdownToken[] =>
+	lexWith(readBlocks, markdown, extensions, tags, citations, emphasisTokenizer);
 
 /** Inline tokens only: a heading or a list marker in `markdown` stays literal text. */
 export const lexInline = (
 	markdown: string,
 	extensions: Extension[] = [],
 	tags: TagMatchers = DEFAULT_TAGS,
-	citations = true
-): StreamdownToken[] => lexWith(readInline, markdown, extensions, tags, citations);
+	citations = true,
+	emphasisTokenizer?: EmphasisTokenizer
+): StreamdownToken[] =>
+	lexWith(readInline, markdown, extensions, tags, citations, emphasisTokenizer);
 
 /**
  * Opaque incremental state for `parseBlocks`. Create one per Streamdown

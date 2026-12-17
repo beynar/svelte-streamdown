@@ -190,7 +190,7 @@ import type {
 	TRow,
 	TD,
 	TH,
-	Extension,
+	StreamdownExtension,
 	GenericToken,
 	CitationToken,
 	MdxToken,
@@ -410,7 +410,7 @@ export type StreamdownProps<Source extends Record<string, any> = Record<string, 
 		chevronRight?: Snippet;
 		check?: Snippet;
 	};
-	extensions?: Extension[];
+	extensions?: StreamdownExtension[];
 	/**
 	 * Extra tag names the MDX tokenizer accepts on top of PascalCase, so
 	 * `<ai-thinking>**bold**</ai-thinking>` becomes a component with parsed

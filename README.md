@@ -865,7 +865,7 @@ v4 replaces shiki with `@tanstack/highlight`. Highlighting is now synchronous, r
 | `animation.timingFunction` | `'ease' \| 'ease-in' \| 'ease-out' \| 'ease-in-out' \| 'linear'`                 | `'ease-in'`            | CSS timing function for animations                                                                                                                                                                                                |
 | `animation.tokenize`       | `'word' \| 'char'`                                                               | `'word'`               | Tokenization method for text animations                                                                                                                                                                                           |
 | `animation.animateOnMount` | `boolean`                                                                        | `false`                | Run the token animation on mount or not, useful if you render the Streamdown component in the same time as the first token is receive from the LLM                                                                                |
-| `extensions`               | `Array<Extension>`                                                               | `[]`                   | Custom marked tokenizers to render special markdown blocks or inline tokens                                                                                                                                                       |
+| `extensions`               | `Array<StreamdownExtension>`                                                     | `[]`                   | Custom tokenizers for new syntax or overrides of built-in Marked tokenizers                                                                                                                                                       |
 | `mdxComponents`            | `Record<string, Component>`                                                      | `{}`                   | Map of MDX component names to Svelte components (e.g., `{ Card, Button }`)                                                                                                                                                        |
 | `customTags`               | `string[]`                                                                       | `[]`                   | Extra tag names the MDX tokenizer accepts on top of PascalCase, so `<ai-thinking>` becomes a component instead of a raw HTML block. Keys of `mdxComponents` are allowed automatically — see [Component Naming](#component-naming) |
 | `literalTagContent`        | `string[]`                                                                       | `[]`                   | Tags whose children render verbatim: no markdown parsing, `**` and `_` left exactly as written. Listing a tag here also allows it, like `customTags`                                                                              |
@@ -1345,6 +1345,24 @@ An extension is an object that has a `name`, a `level` and a `tokenizer` functio
 - `tokenizer`: The tokenizer function, see [marked](https://github.com/markedjs/marked) for more information
 
 To render the extension custom tokens, you can then simply use the `children` snippet.
+
+### Override a built-in tokenizer
+
+Wrap a Marked plugin in `{ marked: plugin }` to register its `tokenizer` overrides with Marked. For example, [`marked-cjk-friendly`](https://github.com/tats-u/markdown-cjk-friendly/tree/main/packages/marked-cjk-friendly) improves emphasis next to Chinese, Japanese, and Korean punctuation:
+
+```svelte
+<script lang="ts">
+	import { Streamdown } from 'svelte-streamdown';
+	import markedCjkFriendly from 'marked-cjk-friendly';
+
+	const extensions = [{ marked: markedCjkFriendly() }];
+	const content = '以**弥鹿（Mideer）**为代表';
+</script>
+
+<Streamdown {content} {extensions} />
+```
+
+Streamdown applies the plugin’s `tokenizer` overrides in streaming and static modes. Marked handles override order and fallbacks. Other plugin fields, such as `renderer` and `hooks`, are outside this interface.
 
 ### Example
 

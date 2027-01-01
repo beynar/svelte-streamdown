@@ -1,5 +1,5 @@
 import { type StreamdownToken, type Extension } from './index.js';
-import { StreamdownContext } from '$lib/context.svelte.js';
+import type { StreamdownContext } from '$lib/context.svelte.js';
 import { getContext } from 'svelte';
 
 // Footnote identifiers are word characters, `-` and `:` only. `[^\]\n]+` turned

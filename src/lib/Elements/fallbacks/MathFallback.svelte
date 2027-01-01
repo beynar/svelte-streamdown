@@ -16,6 +16,7 @@
 {#if token.isInline}
 	<span
 		data-streamdown-inline-math={id}
+		dir="ltr"
 		style={streamdown.isMounted ? streamdown.animationBlockStyle : ''}
 		class={streamdown.theme.math.inline}
 	>
@@ -24,6 +25,7 @@
 {:else}
 	<div
 		data-streamdown-block-math={id}
+		dir="ltr"
 		style={streamdown.isMounted ? streamdown.animationBlockStyle : ''}
 		style:height="fit-content"
 		style:width="100%"

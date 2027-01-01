@@ -20,6 +20,7 @@ import { measureSizes, type EntryName, type Sizes } from '../../scripts/measure-
 // moves these too — that is the point, it is what a consumer downloads.
 const budgets: Record<EntryName, { min: number; gzip: number }> = {
 	root: { min: 212_600, gzip: 68_500 },
+	core: { min: 94_900, gzip: 31_000 },
 	code: { min: 45_400, gzip: 16_400 },
 	parser: { min: 80_700, gzip: 26_000 }
 };
@@ -28,7 +29,10 @@ let sizes: Sizes;
 
 beforeAll(async () => {
 	sizes = await measureSizes();
-	console.log('bundle sizes', JSON.stringify(sizes));
+	console.log(
+		'bundle sizes',
+		JSON.stringify(sizes, (key, value) => (key === 'files' ? undefined : value))
+	);
 }, 120_000);
 
 describe('bundle size', () => {
@@ -43,4 +47,13 @@ describe('bundle size', () => {
 			}
 		});
 	}
+
+	// Who draws every element with their own components must not pay for ours.
+	test('core brings no component, no theme and nothing that draws', () => {
+		const drawn = (file: string) =>
+			/\.svelte$|\/theme\.ts$|\/Elements\//.test(file) ||
+			(file.includes('node_modules') && !file.includes('/marked@'));
+		expect(sizes.core.files.filter(drawn)).toEqual([]);
+		expect(sizes.root.files.filter(drawn).length).toBeGreaterThan(20);
+	});
 });

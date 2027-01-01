@@ -13,7 +13,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const esbuild = require(
 	require.resolve('esbuild', { paths: [path.dirname(require.resolve('vite/package.json'))] })
 ) as {
-	build(options: Record<string, unknown>): Promise<{ outputFiles: { contents: Uint8Array }[] }>;
+	build(options: Record<string, unknown>): Promise<{
+		outputFiles: { contents: Uint8Array }[];
+		metafile: { outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }> };
+	}>;
 	transform(source: string, options: Record<string, unknown>): Promise<{ code: string }>;
 };
 
@@ -38,11 +41,12 @@ const sveltePlugin = {
 	}
 };
 
-// The three shapes a consumer actually pays for: the root import, the optional
-// heavy Code component behind `svelte-streamdown/code`, and the parser layer on
-// its own (people embed it without any of our components).
+// The shapes a consumer actually pays for: the root import, `svelte-streamdown/core` for who draws
+// every element, the optional heavy Code component behind `svelte-streamdown/code`, and the parser
+// layer on its own (people embed it without any of our components).
 const entries = {
 	root: "export * from './src/lib/index.ts';",
+	core: "export * from './src/lib/core/index.ts';",
 	code: "export { default } from './src/lib/Elements/Code.svelte';",
 	parser: [
 		"export * from './src/lib/marked/index.ts';",
@@ -51,7 +55,7 @@ const entries = {
 } as const;
 
 export type EntryName = keyof typeof entries;
-export type Sizes = Record<EntryName, { min: number; gzip: number }>;
+export type Sizes = Record<EntryName, { min: number; gzip: number; files: string[] }>;
 
 const measure = async (contents: string) => {
 	const result = await esbuild.build({
@@ -59,6 +63,7 @@ const measure = async (contents: string) => {
 		bundle: true,
 		minify: true,
 		write: false,
+		metafile: true,
 		format: 'esm',
 		platform: 'browser',
 		target: 'es2022',
@@ -68,10 +73,18 @@ const measure = async (contents: string) => {
 		plugins: [sveltePlugin]
 	});
 	const bytes = result.outputFiles[0].contents;
-	return { min: bytes.byteLength, gzip: gzipSync(bytes, { level: 9 }).byteLength };
+	const inputs = Object.values(result.metafile.outputs).flatMap((output) =>
+		Object.entries(output.inputs)
+	);
+	return {
+		min: bytes.byteLength,
+		gzip: gzipSync(bytes, { level: 9 }).byteLength,
+		/** The source files that put code in the bundle. */
+		files: inputs.filter(([, { bytesInOutput }]) => bytesInOutput > 0).map(([file]) => file)
+	};
 };
 
-/** Minified and gzipped bytes per entry point, as a plain JSON-able object. */
+/** Minified and gzipped bytes per entry point, and the files they come from. */
 export const measureSizes = async (): Promise<Sizes> => {
 	const names = Object.keys(entries) as EntryName[];
 	const sizes = await Promise.all(names.map((name) => measure(entries[name])));

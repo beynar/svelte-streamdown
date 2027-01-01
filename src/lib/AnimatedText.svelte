@@ -1,23 +1,11 @@
 <script lang="ts">
 	import { useStreamdown } from './context.svelte.js';
+	import { splitForAnimation } from './utils/split-for-animation.js';
 	let { text }: { text: string } = $props();
 
 	const streamdown = useStreamdown();
 
-	const tokenizeNewContent = (text: string) => {
-		if (!text) return [];
-
-		let splitRegex;
-		if (streamdown.animation.tokenize === 'word') {
-			splitRegex = /(\s+)/;
-		} else {
-			splitRegex = /(.)/;
-		}
-
-		return text.split(splitRegex).filter((token) => token.length > 0);
-	};
-
-	const tokens = $derived(tokenizeNewContent(text));
+	const tokens = $derived(splitForAnimation(text, streamdown.animation.tokenize));
 </script>
 
 {#if streamdown.isMounted}

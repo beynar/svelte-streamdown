@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import { flushSync } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import Streamdown from '$lib/Streamdown.svelte';
+import { mergeTheme, theme } from '$lib/theme.js';
 
 // `mergeTheme` walks the custom theme and reads every overridden value, so a
 // theme whose values are getters counts its own merges: one read per pass. That
@@ -110,5 +111,13 @@ describe('theme merging', () => {
 		const classes = (container.querySelector('a')?.className ?? '').split(/\s+/);
 		expect(classes).toContain('text-green-500');
 		expect(classes).not.toContain('text-red-500');
+	});
+
+	test('a part of a citation is merged like any other, and the other parts stay', () => {
+		const merged = mergeTheme({ inlineCitation: { list: { item: 'p-4' } } });
+		expect(merged.inlineCitation.list.item.split(' ')).toContain('p-4');
+		expect(merged.inlineCitation.list.item.split(' ')).not.toContain('p-2');
+		expect(merged.inlineCitation.list.title).toBe(theme.inlineCitation.list.title);
+		expect(merged.inlineCitation.carousel).toEqual(theme.inlineCitation.carousel);
 	});
 });

@@ -63,7 +63,7 @@ export const theme = {
 		base: 'border-gray-600/30 text-gray-600 my-4 border-l-4 pl-4 italic'
 	},
 	alert: {
-		base: ' relative my-4 border-l-4 p-4',
+		base: 'relative my-4 border-l-4 p-4 [&>:last-child]:mb-0',
 		title: 'text-sm font-semibold flex items-center gap-2 mb-2 capitalize',
 		icon: 'size-5',
 		note: '[&>[data-alert-title]]:text-blue-600 border-blue-600 stroke-blue-600',
@@ -97,11 +97,12 @@ export const theme = {
 	th: {
 		base: 'px-4 py-3 text-sm text-foreground min-w-[200px] max-w-[400px] break-words'
 	},
+	// Sized and raised by Tailwind's reset, from the text they sit in.
 	sup: {
-		base: 'text-sm'
+		base: ''
 	},
 	sub: {
-		base: 'text-sm'
+		base: ''
 	},
 	hr: {
 		base: 'border-gray-200 my-6'
@@ -132,13 +133,13 @@ export const theme = {
 		base: 'text-gray-600 px-1 py-0.5 rounded-md bg-gray-100/80'
 	},
 	descriptionList: {
-		base: 'my-4 space-y-2'
+		base: 'my-4 border-l-2 border-gray-200 pl-4'
 	},
 	descriptionTerm: {
-		base: 'font-semibold text-gray-900 border-l-2 border-gray-200 pl-4'
+		base: 'font-semibold text-gray-900 [&:not(:first-child)]:mt-2'
 	},
 	descriptionDetail: {
-		base: 'text-gray-700 ml-4 leading-relaxed'
+		base: 'text-gray-700 leading-relaxed'
 	},
 	inlineCitation: {
 		preview:
@@ -248,7 +249,7 @@ export const shadcnTheme = {
 		base: 'border-muted-foreground/30 text-muted-foreground my-4 border-l-4 pl-4 italic'
 	},
 	alert: {
-		base: 'relative my-4 border-l-4 p-4 bg-card',
+		base: 'relative my-4 border-l-4 p-4 bg-card [&>:last-child]:mb-0',
 		title: 'text-sm font-semibold flex items-center gap-2 mb-2 capitalize',
 		icon: 'size-5',
 		note: '[&>[data-alert-title]]:text-blue-600 border-blue-600 stroke-blue-600',
@@ -280,11 +281,12 @@ export const shadcnTheme = {
 	th: {
 		base: 'px-4 py-3 text-sm text-foreground min-w-[200px] max-w-[400px] break-words'
 	},
+	// Sized and raised by Tailwind's reset, from the text they sit in.
 	sup: {
-		base: 'text-sm'
+		base: ''
 	},
 	sub: {
-		base: 'text-sm'
+		base: ''
 	},
 	hr: {
 		base: 'border-border my-6'
@@ -317,13 +319,13 @@ export const shadcnTheme = {
 		base: 'text-muted-foreground text-sm  rounded-full bg-muted cursor-pointer border border-border hover:bg-muted/50 tabular-nums min-w-5 min-h-5 outline-none focus:ring-1 focus:ring-primary'
 	},
 	descriptionList: {
-		base: 'my-4 space-y-2'
+		base: 'my-4 border-l-2 border-border pl-4'
 	},
 	descriptionTerm: {
-		base: 'font-semibold text-foreground border-l-2 border-border pl-4'
+		base: 'font-semibold text-foreground [&:not(:first-child)]:mt-2'
 	},
 	descriptionDetail: {
-		base: 'text-muted-foreground ml-4 leading-relaxed'
+		base: 'text-muted-foreground leading-relaxed'
 	},
 	inlineCitation: {
 		preview:
@@ -361,6 +363,14 @@ type DeepPartial<T> = {
 
 export type DeepPartialTheme = DeepPartial<Theme>;
 
+type ClassGroup = Record<string, ClassValue>;
+
+const isGroup = (value: ClassValue): value is ClassGroup =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const mapValues = (group: ClassGroup, map: (value: ClassValue, key: string) => ClassValue) =>
+	Object.fromEntries(Object.entries(group).map(([key, value]) => [key, map(value, key)]));
+
 export const mergeTheme = (customTheme?: DeepPartialTheme, baseTheme?: 'tailwind' | 'shadcn') => {
 	const base = baseTheme === 'shadcn' ? shadcnTheme : theme;
 	if (!customTheme) return base;
@@ -377,7 +387,11 @@ export const mergeTheme = (customTheme?: DeepPartialTheme, baseTheme?: 'tailwind
 		for (const subKey of Object.keys(customGroup)) {
 			const baseVal = origGroup[subKey as keyof typeof origGroup];
 			const customVal = customGroup[subKey as keyof typeof customGroup];
-			mergedGroup[subKey] = cn(baseVal as ClassValue, customVal as ClassValue);
+			mergedGroup[subKey] =
+				// The parts of a citation sit one level deeper than every other group.
+				isGroup(baseVal) && isGroup(customVal)
+					? { ...baseVal, ...mapValues(customVal, (value, part) => cn(baseVal[part], value)) }
+					: cn(baseVal, customVal);
 		}
 		(mergedTheme as any)[key] = mergedGroup;
 	}

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { runsCode } from '$lib/utils/runs-code.js';
 	import { useStreamdown } from '$lib/context.svelte.js';
 	import Slot from './Slot.svelte';
 	import { useClickOutside } from '$lib/utils/useClickOutside.svelte.js';
@@ -9,7 +8,7 @@
 	import type { CitationToken } from '$lib/marked/marked-citations.js';
 	import { StepperState } from './stepperState.svelte.js';
 	import { Popover } from './popover.svelte.js';
-	import { get } from '$lib/utils/get.js';
+	import { citationSources } from '$lib/utils/citation-sources.js';
 	import { chevronLeft, chevronRight } from './icons.js';
 
 	const {
@@ -21,34 +20,7 @@
 	const id = $props.id();
 	const popover = new Popover();
 
-	const citationWithSources = $derived.by(() => {
-		return token.keys.reduce((acc, key) => {
-			const source = get<Record<string, any>>(streamdown.sources, key);
-			const safeUrl = (url: string | null) => {
-				if (url == null) return null;
-				try {
-					// The sources are often a model's. A source that would run code keeps its title and text.
-					const parsed = new URL(url);
-					return runsCode(parsed) ? null : parsed;
-				} catch (error) {
-					return null;
-				}
-			};
-			if (source) {
-				const url = safeUrl(source.url ?? source.href ?? source.link ?? source.source);
-				acc.push({
-					key,
-					title: source.title ?? source.name ?? source.author ?? null,
-					url,
-					host: url ? url.host.replace('www.', '') : null,
-					favicon: url ? `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=128` : null,
-					content: source.content ?? source.text ?? source.summary ?? source.excerpt ?? null,
-					source
-				});
-			}
-			return acc;
-		}, [] as CitationWithSource[]);
-	});
+	const citationWithSources = $derived(citationSources(token, streamdown.sources));
 	useKeyDown({
 		keys: ['Escape'],
 		get isActive() {
@@ -73,15 +45,6 @@
 		},
 		keyFramesOptions: { duration: 200, easing: 'ease-in-out', fill: 'forwards' }
 	});
-
-	type CitationWithSource = Record<string, any> & {
-		key: string;
-		title: string | null;
-		url: URL | null;
-		favicon: string | null;
-		content: string | null;
-		source: Record<string, any>;
-	};
 </script>
 
 {#if popover.isOpen}

@@ -649,6 +649,73 @@ A refused link keeps its label with a `[blocked]` badge and names its address in
 <h2><Streamdown inline content={title} /></h2>
 ```
 
+## 🧩 Headless: bring your own renderer
+
+`svelte-streamdown/core` is all of Streamdown without anything drawn: the parser and its incremental cache, the completion of what is still being written, citations, footnotes, MDX, the rules on addresses, the animation. No component, no theme, no `clsx`, `tailwind-merge` or `floating-ui`. 30 KB compressed instead of 67. Use it when your design system should own every element.
+
+`createStreamdown(props)` reads the same props as `<Streamdown>` and cuts the text into blocks; `readBlock` turns one block into tokens. A block whose text did not change is not read again.
+
+```svelte
+<!-- Markdown.svelte -->
+<script lang="ts">
+	import { createStreamdown, type StreamdownProps } from 'svelte-streamdown/core';
+	import MarkdownBlock from './MarkdownBlock.svelte';
+
+	let props: StreamdownProps = $props();
+	const streamdown = createStreamdown(props);
+</script>
+
+{#each streamdown.blocks as source, index (index)}
+	<MarkdownBlock
+		{source}
+		static={props.static}
+		inline={props.inline}
+		live={index === streamdown.blocks.length - 1}
+	/>
+{/each}
+```
+
+```svelte
+<!-- MarkdownBlock.svelte -->
+<script lang="ts">
+	import {
+		readBlock,
+		transformUrl,
+		useStreamdown,
+		type StreamdownToken
+	} from 'svelte-streamdown/core';
+
+	let block: { source: string; static?: boolean; inline?: boolean; live?: boolean } = $props();
+	const streamdown = useStreamdown();
+	const view = readBlock(streamdown, block);
+	const tags: Record<string, string> = { paragraph: 'p', strong: 'strong', em: 'em' };
+</script>
+
+{#snippet draw(tokens: StreamdownToken[])}
+	{#each tokens as token}
+		{@const children = 'tokens' in token ? (token.tokens ?? []) : []}
+		{#if token.type === 'link'}
+			<a href={transformUrl(token.href, streamdown.allowedLinkPrefixes)}>
+				{@render draw(children)}
+			</a>
+		{:else if children.length}
+			<svelte:element this={tags[token.type] ?? 'span'}>{@render draw(children)}</svelte:element>
+		{:else if 'text' in token}{token.text}{/if}
+	{/each}
+{/snippet}
+
+{@render draw(view.tokens)}
+```
+
+What a renderer has to do itself:
+
+- **Pass every address through `transformUrl`**, links and images, and draw no link when it returns `null`. This is what keeps `javascript:` and refused hosts out of the page.
+- Draw `html` tokens as text, unless the app set `renderHtml`.
+- Say when a fence is still being written: `streamdown.incomplete` is true while the last block is inside one.
+- Define the keyframes `sd-fade`, `sd-blur`, `sd-slideUp` and `sd-slideDown` if it uses `streamdown.animationBlockStyle` or `animationTextStyle`.
+
+Also exported: `citationSources` (the sources a bracket names, with a readable address), `splitForAnimation`, `usePinnedScroll`, the table readers (`extractTableData`, `tableDataToCSV`…) and every token type. `Math` and the other elements of the package work inside such a renderer: pass `createStreamdown(props, { theme })` the classes they read.
+
 ## 📦 Bundle Optimization
 
 Streamdown is optimized for minimal bundle size by making heavy components **opt-in**. By default, Code blocks, Mermaid diagrams, and Math expressions render as lightweight fallbacks (plain text). To enable full functionality, import and pass the components you need:

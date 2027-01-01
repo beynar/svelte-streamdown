@@ -1,5 +1,25 @@
 # Changelog
 
+## 5.2.0
+
+### ✨ Features
+
+- **`svelte-streamdown/core`: Streamdown without its components.** The parser, the streaming, citations, footnotes, MDX, the rules on addresses and the animation, for a design system that draws every element itself. `createStreamdown(props)` cuts the text into blocks and `readBlock` turns one into tokens; no theme, no `clsx`, `tailwind-merge` or `floating-ui`. 30 KB gzip instead of 67. `<Streamdown>` is now built on it and behaves as before.
+- The `footnotePopover` and `inlineCitationPopover` snippets are typed with the `isOpen` they already received.
+
+### 🐛 Fixes
+
+- **A custom theme no longer breaks the citation bubble.** As soon as a `theme` styled `inlineCitation.list` or `inlineCitation.carousel`, every class of the bubble was lost, and its sources ran together without any style.
+- **A formula reads from left to right in a right-to-left page.**
+
+### 💅 Styles
+
+Small changes of look in both base themes:
+
+- `sup` and `sub` are smaller than the text they sit in, a title included. They were `text-sm` everywhere, as large as the text of most pages.
+- A description list has one bar along all of it, and a description starts under its term.
+- An alert no longer has an extra margin under its last line.
+
 ## 5.1.2
 
 ### ⚡ Performance

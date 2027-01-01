@@ -1,8 +1,9 @@
 import type { Component, Snippet, SvelteComponent } from 'svelte';
-import type { DeepPartialTheme, Theme } from './theme.js';
+import type { DeepPartialTheme } from './theme.js';
+import type { StreamdownContext } from './core/streamdown.svelte.js';
 import type { RenderOptions } from 'pele';
 import type { KatexOptions } from 'katex';
-import { getContext, onMount, setContext } from 'svelte';
+import { getContext } from 'svelte';
 import type { HighlightTheme } from '@tanstack/highlight/theme';
 import type { LanguageDefinition } from '@tanstack/highlight';
 
@@ -94,81 +95,8 @@ export const defaultTranslations: Translations = {
 	}
 };
 
-export interface StreamdownContext
-	extends Omit<
-		StreamdownProps,
-		keyof Snippets | 'class' | 'theme' | 'highlightTheme' | 'inlineCitationsMode'
-	> {
-	/** `customTags` + `mdxComponents` keys compiled once; lexer and completer share it. */
-	tags: TagMatchers;
-	snippets: Snippets;
-	highlightTheme: HighlightTheme;
-	/** False while rendering a bulk update (a replacement or a paste-sized append); Block captures it per update. */
-	animateUpdate: boolean;
-	theme: Theme;
-	translations: Translations;
-	controls: ResolvedControls;
-	inlineCitationsMode: 'list' | 'carousel';
-	animation: {
-		enabled: boolean;
-	} & StreamdownProps['animation'];
-}
-export class StreamdownContext<Source extends Record<string, any> = Record<string, any>> {
-	footnotes = {
-		refs: new Map<string, FootnoteRef>(),
-		footnotes: new Map<string, Footnote>()
-	};
+export type { StreamdownContext };
 
-	isMounted = false;
-
-	get animationTextStyle() {
-		return getContext('POPOVER')
-			? undefined
-			: this.animation.enabled
-				? `animation-name: sd-${this.animation.type};
-animation-duration: ${this.animation.duration}ms;
-animation-timing-function: ${this.animation.timingFunction};
-animation-iteration-count: 1;
-animation-fill-mode: forwards;
-white-space: pre-wrap;
-display: inline-block;
-text-decoration: inherit;`
-				: undefined;
-	}
-
-	get animationBlockStyle() {
-		return getContext('POPOVER')
-			? undefined
-			: this.animation.enabled
-				? `animation-name: sd-${this.animation.type};
-animation-duration: ${this.animation.duration}ms;
-animation-timing-function: ${this.animation.timingFunction};
-animation-iteration-count: 1;
-animation-fill-mode: forwards;`
-				: undefined;
-	}
-
-	constructor(
-		props: Omit<StreamdownProps, keyof Snippets | 'class' | 'highlightTheme'> & {
-			snippets: Snippets<Source>;
-			highlightTheme: HighlightTheme;
-			animateUpdate: boolean;
-			tags: TagMatchers;
-		}
-	) {
-		bind(this, props);
-		setContext('streamdown', this);
-		if (this.animation.animateOnMount) {
-			this.isMounted = true;
-		}
-		onMount(() => {
-			this.isMounted = true;
-		});
-		$effect(() => {
-			this.isMounted = this.animation.enabled;
-		});
-	}
-}
 export const useStreamdown = () => {
 	const context = getContext<StreamdownContext>('streamdown');
 	if (!context) {
@@ -193,14 +121,12 @@ import type {
 	Extension,
 	GenericToken,
 	CitationToken,
-	MdxToken,
-	TagMatchers
+	MdxToken
 } from './marked/index.js';
 import type { Tokens } from 'marked';
 import type { CsvSeparator } from './utils/table-export.js';
 import type { ListItemToken, ListToken } from './marked/marked-list.js';
-import type { Footnote, FootnoteRef, FootnoteToken } from './marked/marked-footnotes.js';
-import { bind } from './utils/bind.js';
+import type { FootnoteRef, FootnoteToken } from './marked/marked-footnotes.js';
 import type {
 	DescriptionDetailToken,
 	DescriptionListToken,
@@ -271,7 +197,9 @@ export type Snippets<Source extends Record<string, any> = Record<string, any>> =
 								/** The fence is still streaming: defer expensive work. */
 								incomplete: boolean;
 							}
-						: {})
+						: K extends 'inlineCitationPopover' | 'footnotePopover'
+							? { isOpen: boolean }
+							: {})
 		]
 	>;
 };

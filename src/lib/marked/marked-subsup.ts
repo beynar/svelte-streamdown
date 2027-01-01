@@ -6,6 +6,10 @@ import type { Extension } from './index.js';
 const subRule = /^~([^~\s]+)~/; // ~text~
 const supRule = /^\^([^\^\s]+)\^/; // ^text^
 
+/** Whether a `~` means "about": it follows no base, and an amount follows it (`~20%`, `~$5`). */
+export const isApproximate = (before: string | undefined, after: string) =>
+	(!before || /[\s([|]/.test(before)) && /^[$\u20ac\u00a3]?\d/.test(after);
+
 export const markedSub: Extension = {
 	name: 'sub',
 	level: 'inline',
@@ -30,6 +34,9 @@ export const markedSub: Extension = {
 		}
 		const match = src.match(subRule);
 		if (match) {
+			// With nothing before it, `~5-~10` and `~$300k-~$400k` are approximate amounts.
+			if (isApproximate(prevRaw?.slice(-1), match[1]) && /[-\u2013\u2014/,;:(]$/.test(match[1]))
+				return;
 			return {
 				type: 'sub',
 				raw: match[0],

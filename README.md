@@ -142,6 +142,8 @@ LaTeX math support through KaTeX. Both delimiter styles are supported — dollar
 - Inline math: `$E = mc^2$` or `\(E = mc^2\)` renders inline as $E = mc^2$
 - Block (display) math: `$$ … $$` or `\[ … \]`
 
+A single dollar that is money or a sign stays text: `$12k`, `$(3k)`, `US$`, `$HOME and $PATH`. Write `\$` for one it still takes for a formula.
+
 > `\(` and `\[` are always read as math delimiters — in static rendering as well as while streaming. Prose that uses them as literal-bracket escapes renders as math: `\[optional\]` is a display-math token, and an unterminated `Use \[ to open a bracket` is auto-closed into one by the completer (`parseIncompleteMarkdown={false}` stops that half). Escape the backslash — `\\[` — to keep the sequence literal. See the [4.1.0 behaviour changes](CHANGELOG.md#410).
 
 $$

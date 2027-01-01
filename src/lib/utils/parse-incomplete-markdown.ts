@@ -1,5 +1,7 @@
 import { closingFence, trackFence, type OpenFence } from './fence.js';
+import { closingDollar, opensFormula } from '../marked/marked-math.js';
 import { DEFAULT_TAGS, type TagMatchers } from '../marked/marked-mdx.js';
+import { isApproximate } from '../marked/marked-subsup.js';
 
 /** Per-call knobs `Block.svelte` threads down from the Streamdown context. */
 export type CompleterOptions = {
@@ -693,7 +695,8 @@ export class IncompleteMarkdownParser {
 							if (
 								contentAfterTilde.length > 0 &&
 								!/\s/.test(contentAfterTilde) &&
-								!/\d/.test(line[lastTildeIndex - 1] ?? '')
+								!/\d/.test(line[lastTildeIndex - 1] ?? '') &&
+								!isApproximate(line[lastTildeIndex - 1], contentAfterTilde)
 							) {
 								return line.substring(0, endOfCellOrLine) + '~' + line.substring(endOfCellOrLine);
 							}
@@ -842,44 +845,28 @@ export class IncompleteMarkdownParser {
 				pattern: /\$/,
 				skipInBlockTypes: ['code', 'math'],
 				handler: ({ line }) => {
-					// Inline countSingleDollarSigns logic
-					let singleDollars = 0;
-					for (let i = 0; i < line.length; i++) {
-						if (line[i] === '$') {
-							const prevChar = i > 0 ? line[i - 1] : '';
-							const nextChar = i < line.length - 1 ? line[i + 1] : '';
-							if (prevChar === '\\') continue;
-							if (prevChar === '$' || nextChar === '$') continue;
-							if (nextChar && /\d/.test(nextChar)) continue;
-							// A '$' shown as code ('`$var`') must not flip the parity (e50b0c4)
-							if (isWithinCompleteInlineCode(line, i)) continue;
-							singleDollars++;
+					const limit = endOfCells(line);
+					let open = -1;
+					for (let i = line.indexOf('$'); i !== -1; i = line.indexOf('$', i + 1)) {
+						if (isEscaped(line, i)) continue;
+						if (line[i + 1] === '$') {
+							while (line[i + 1] === '$') i++;
+							continue;
 						}
+						// A '$' shown as code ('`$var`') is not one (e50b0c4)
+						if (isWithinCompleteInlineCode(line, i)) continue;
+						const close = closingDollar(line, i, undefined, limit(i));
+						if (close !== -1) {
+							i = close;
+							open = -1;
+						} else if (opensFormula(line, i)) open = i;
 					}
-
-					if (singleDollars % 2 === 1) {
-						let lastDollarIndex = -1;
-						for (let i = line.length - 1; i >= 0; i--) {
-							if (line[i] === '$') {
-								const prevChar = i > 0 ? line[i - 1] : '';
-								const nextChar = i < line.length - 1 ? line[i + 1] : '';
-								if (
-									prevChar !== '\\' &&
-									prevChar !== '$' &&
-									nextChar !== '$' &&
-									nextChar !== '' &&
-									!/\d/.test(nextChar) &&
-									!isWithinCompleteInlineCode(line, i)
-								) {
-									lastDollarIndex = i;
-									break;
-								}
-							}
-						}
-						if (lastDollarIndex !== -1) {
-							const endOfCellOrLine = findEndOfCellOrLineContaining(line, lastDollarIndex);
-							return line.substring(0, endOfCellOrLine) + '$' + line.substring(endOfCellOrLine);
-						}
+					// A dollar further on that closes nothing is no reason to close this one later.
+					if (open !== -1 && line.indexOf('$', open + 1) === -1) {
+						const endOfCellOrLine = findEndOfCellOrLineContaining(line, open);
+						// `$|x`: nothing to draw before the bar yet.
+						if (endOfCellOrLine === open + 1) return line;
+						return line.substring(0, endOfCellOrLine) + '$' + line.substring(endOfCellOrLine);
 					}
 					return line;
 				}
@@ -1265,6 +1252,17 @@ const findEndOfCellOrLineContaining = (text: string, position: number): number =
 	return endPos;
 };
 
+/** Where the cell that holds a position ends in a table row, and the end of any other line. */
+const endOfCells = (line: string) => (position: number) => {
+	return /^\s*\|/.test(line) ? findEndOfCellOrLineContaining(line, position) : line.length;
+};
+
+const isEscaped = (line: string, position: number) => {
+	let slashes = 0;
+	while (line[position - 1 - slashes] === '\\') slashes++;
+	return slashes % 2 === 1;
+};
+
 // End (exclusive) of the complete inline-code span opened by the backtick run at
 // `open`, or -1 when that run is never closed.
 const endOfCodeSpan = (line: string, open: number): number => {
@@ -1395,10 +1393,16 @@ const mathContextAt = (text: string, position: number): MathContext => {
 				mathState = mathState === 'blockDollar' ? 'none' : 'blockDollar';
 				i++;
 			} else if (mathState !== 'blockDollar') {
-				// '$100' is a price, not an opening delimiter — the same currency rule the
-				// inlineMath counter below and the lexer apply. Without it a single price
-				// on the line would make everything after it look like math.
-				if (mathState === 'none' && /\d/.test(text[i + 1] ?? '')) continue;
+				// '$100' is a price, not an opening delimiter — the rule the inlineMath plugin
+				// and the lexer apply. Without it a single price on the line would make
+				// everything after it look like math.
+				if (
+					mathState === 'none' &&
+					closingDollar(text, i) === -1 &&
+					(text.indexOf('$', i + 1) !== -1 || !opensFormula(text, i))
+				) {
+					continue;
+				}
 				mathState = mathState === 'inlineDollar' ? 'none' : 'inlineDollar';
 			}
 		}

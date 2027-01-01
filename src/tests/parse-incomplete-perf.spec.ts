@@ -51,7 +51,9 @@ test.each([
 	['inlineCitation', '[key', 16 * 1024],
 	['singleUnderscoreItalic', 'value_a name_b thing_c ', 32 * 1024],
 	['singleUnderscoreItalic', 'value_a `code` $x$ name_b ', 32 * 1024],
-	['superscript', 'a^b c^d [^e] f^g ', 32 * 1024]
+	['superscript', 'a^b c^d [^e] f^g ', 32 * 1024],
+	['superscript', 'a^b $5 and $x c^d ', 32 * 1024],
+	['inlineMath', 'costs $5 and $(3k), $x ', 32 * 1024]
 ] as const)('%s stays linear on a long line (%s)', (name, segment, size) => {
 	const parser = isolate(name);
 	const short = fastest(() => parser.parse(lineOf(segment, size)));

@@ -3,9 +3,8 @@ import type { Extension } from './index.js';
 // Math parsing rules
 // Block math: supports both newline format ($$\nmath\n$$) and single-line format ($$math$$)
 const blockRule = /^(\$\$)(?:\n((?:\\[\s\S]|[^\\])+?)\n\1(?:\n|$)|([^$\n]+?)\1(?=\s|$|$))/;
-// Inline math: handles both single ($) and double ($$) dollar delimiters
-// Avoids matching currency by checking context and requiring proper content
-const inlineRule = /^(\${1,2})(?!\$)((?:[^$\n]|\\\$)*?)\1(?!\d)/;
+// Inline display math. A single dollar is not read by a regex: see `closingDollar`.
+const inlineRule = /^\$\$(?!\$)((?:[^$\n]|\\\$)*?)\$\$(?!\d)/;
 // LaTeX delimiters. LLMs emit these as often as dollars, so they produce the
 // same `math` token: `\(`/`\)` inline, `\[`/`\]` display. Only the block form
 // may span lines; an escaped backslash (`\\(`) is not a delimiter, which the
@@ -14,15 +13,16 @@ const inlineParenRule = /^\\\(([^\n]*?)\\\)/;
 const inlineBracketRule = /^\\\[([^\n]*?)\\\]/;
 const blockBracketRule = /^\\\[([\s\S]+?)\\\](?:\n|$)/;
 
-// Enhanced currency detection patterns
+// What makes numbers between two dollars money rather than a formula.
 const currencyPatterns = {
 	// Simple price patterns: $123, $123.45, $1,234.56
-	simplePrice: /^\d{1,3}(?:,\d{3})*(?:\.\d{2})?$/,
+	simplePrice: /^\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?$/,
 	// Multiple prices or numbers: "123, 456", "123.45, 678.90", "123 or 456"
 	multipleNumbers: /^\d+(?:[.,]\d+)*(?:\s*[,;]\s*\d+(?:[.,]\d+)*)+$/,
 	// Price ranges: "123-456", "123 - 456", "123 to 456"
 	priceRange: /^\d+(?:\.\d{2})?\s*(?:-|to|or)\s*\d+(?:\.\d{2})?$/i,
-	// Common currency words nearby (check surrounding context)
+	// A longer number is one only near a currency word
+	number: /^\d+(?:[.,]\d+)*$/,
 	currencyContext: /(?:price|cost|dollar|euro|pound|yen|currency|pay|buy|sell|expensive|cheap)/i
 };
 
@@ -63,41 +63,13 @@ export const markedMath: Extension[] = [
 		name: 'math',
 		level: 'inline',
 		start(src) {
-			let index = 0;
-			let searchSrc = src;
-
-			while (searchSrc) {
-				const dollarIndex = searchSrc.indexOf('$');
-				if (dollarIndex === -1) {
-					return;
+			for (let i = src.indexOf('$'); i !== -1; i = src.indexOf('$', i + 1)) {
+				if (src[i + 1] === '$' ? inlineRule.test(src.slice(i)) : closingDollar(src, i) !== -1) {
+					return i;
 				}
-
-				const currentIndex = index + dollarIndex;
-				const possibleMath = src.substring(currentIndex);
-
-				// Check if this could be math (not currency)
-				const match = possibleMath.match(inlineRule);
-				if (match) {
-					const content = match[2];
-					const dollarCount = match[1]; // '$' or '$$'
-
-					// Only apply currency detection to single dollars
-					// Double dollars ($$) indicate explicit math intent
-					if (dollarCount === '$' && isCurrencyPattern(content, src, currentIndex)) {
-						// This looks like currency with single dollars, skip it
-						index += dollarIndex + 1;
-						searchSrc = src.substring(index);
-						continue;
-					}
-
-					return currentIndex;
-				}
-
-				index += dollarIndex + 1;
-				searchSrc = src.substring(index);
 			}
 		},
-		tokenizer(this, src) {
+		tokenizer(this, src, tokens) {
 			// The rules are anchored on their opening delimiter; skip the regex
 			// otherwise (see marked-br.ts) — this runs at every inline scan position.
 			if (src.charCodeAt(0) === 92 /* \ */) {
@@ -116,68 +88,95 @@ export const markedMath: Extension[] = [
 				} satisfies MathToken;
 			}
 			if (src.charCodeAt(0) !== 36 /* $ */) return;
+			if (src[1] !== '$') {
+				const close = closingDollar(src, 0, tokens[tokens.length - 1]?.raw.slice(-1));
+				if (close === -1) return;
+				return {
+					type: 'math',
+					isInline: true,
+					displayMode: false,
+					raw: src.slice(0, close + 1),
+					text: src.slice(1, close).trim()
+				} satisfies MathToken;
+			}
 			const match = src.match(inlineRule);
 			if (match) {
-				const content = match[2];
-				const dollarCount = match[1]; // '$' or '$$'
-				const isDisplayMode = dollarCount === '$$';
-
-				// Only apply currency detection to single dollars
-				// Double dollars ($$) indicate explicit math intent
-				if (dollarCount === '$' && isCurrencyPattern(content, src, 0)) {
-					// This looks like currency with single dollars, skip it
-					return;
-				}
-
 				return {
 					type: 'math',
 					isInline: true, // Inline tokenizer always produces inline math
-					displayMode: isDisplayMode, // $$ = display mode styling, $ = inline styling
+					displayMode: true, // $$ = display mode styling, $ = inline styling
 					raw: match[0],
-					text: content.trim()
+					text: match[1].trim()
 				} satisfies MathToken;
 			}
 		}
 	}
 ];
 
-// Helper function to detect currency patterns
+/** An amount after its dollar: `12k`, `(3,400)`, `-5`, ` 199`. */
+const AMOUNT = /^\s*[-+\u2212(]{0,2}\d/;
+/** An amount and the prose after it, up to a dollar that is the next price's or a currency's (`A$`). */
+const AMOUNT_IN_PROSE =
+	/(?:[a-z]{2,}|[,;:.(])\s+$|[-\u2013\u2014/(,;:*_~]$|\s[a-z]{2,}\s(?:US|AU?|CA?|NZ|HK|SG?)$/i;
+
+/**
+ * The index of the dollar that closes the formula opened at `open`, or -1 when that dollar opens
+ * none: it is a price, a currency (`US$`), a variable (`$HOME and $PATH`), or has no closing dollar.
+ * The lexer and the streaming completer both ask here, so that they never disagree on a dollar.
+ * It reads no further than the next dollar, so a line full of prices stays linear.
+ */
+export function closingDollar(
+	text: string,
+	open: number,
+	before = text[open - 1],
+	end = text.length
+): number {
+	let close = open + 1;
+	for (; close < end && text[close] !== '$'; close++) {
+		if (text[close] === '\n') return -1;
+		if (text[close] === '\\') close++;
+	}
+	if (close >= end) return -1;
+	const next = text[close + 1] ?? '';
+	const content = text.slice(open + 1, close);
+	if (content === '' || /\d/.test(next)) return -1;
+	if (isCurrencyPattern(content, text, open)) return -1;
+	const afterLetter = /[a-z]/i.test(before ?? '');
+	if (/^\s/.test(content)) {
+		// `US$ is strong`, `5$ or 6$`, and not `$ x + y $`.
+		if (/[a-z\d]/i.test(before ?? '')) return -1;
+	} else if (/\s$/.test(content) && /[\w$(\\{+-]/.test(next)) {
+		// A space before this dollar and none after: it opens something of its own.
+		return -1;
+	}
+	if (/\\[a-z]/i.test(content)) return close;
+	if (AMOUNT.test(content) && AMOUNT_IN_PROSE.test(content)) return -1;
+	// `A$AP and A$AP`
+	if (afterLetter && /^[a-z][^\\^_=+<>]*\s/i.test(content)) return -1;
+	return close;
+}
+
+/** Whether a dollar with no closing one looks like a formula still being typed. */
+export function opensFormula(text: string, open: number): boolean {
+	const rest = text.slice(open + 1, open + 40);
+	if (!rest || /^[\s$]/.test(rest) || AMOUNT.test(rest)) return false;
+	// `A$AP`, but not `CO$_2` nor `10$^{-3}`.
+	if (/[a-z\d]/i.test(text[open - 1] ?? '') && !/^[\\^_{(]/.test(rest)) return false;
+	// `$HOME first`, `$PATH.`
+	return !/^[A-Z][A-Z\d_]{2,}(?:\s+[a-z]{2,}|[/:,.;!?)]|$)/.test(rest);
+}
+
 function isCurrencyPattern(content: string, fullSrc: string, dollarIndex: number): boolean {
-	const trimmedContent = content.trim();
-
-	// Check for simple price patterns
-	if (currencyPatterns.simplePrice.test(trimmedContent)) {
-		return true;
-	}
-
-	// Check for multiple numbers/prices pattern (like "199, 199")
-	if (currencyPatterns.multipleNumbers.test(trimmedContent)) {
-		return true;
-	}
-
-	// Check for price ranges
-	if (currencyPatterns.priceRange.test(trimmedContent)) {
-		return true;
-	}
-
-	// Check surrounding context for currency-related words
-	const contextStart = Math.max(0, dollarIndex - 50);
-	const contextEnd = Math.min(fullSrc.length, dollarIndex + content.length + 50);
-	const context = fullSrc.substring(contextStart, contextEnd);
-
-	if (currencyPatterns.currencyContext.test(context)) {
-		// If currency context is found and content is purely numeric, likely currency
-		if (/^\d+(?:[.,]\d+)*$/.test(trimmedContent)) {
-			return true;
-		}
-	}
-
-	// Additional check: if content is just numbers with common currency formatting
-	if (/^\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?$/.test(trimmedContent)) {
-		return true;
-	}
-
-	return false;
+	const amount = content.trim();
+	return (
+		currencyPatterns.simplePrice.test(amount) ||
+		currencyPatterns.multipleNumbers.test(amount) ||
+		currencyPatterns.priceRange.test(amount) ||
+		(currencyPatterns.number.test(amount) &&
+			currencyPatterns.currencyContext.test(
+				fullSrc.slice(Math.max(0, dollarIndex - 50), dollarIndex + content.length + 50)
+			))
+	);
 }
 
 export type MathToken = {

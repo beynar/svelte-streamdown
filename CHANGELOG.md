@@ -1,5 +1,22 @@
 # Changelog
 
+## 5.1.2
+
+### ⚡ Performance
+
+- **A custom `theme` is merged once, not at every element.** The merged theme was rebuilt each time an element read it, twice per element on average, so its cost grew with the message. Measured on twenty chat messages with a custom theme: 6.9 ms to 3.8 ms on the server, 28 ms to 23 ms in the browser. The HTML is the same.
+
+### 🐛 Fixes
+
+- **Prices keep their dollar.** `People cost $12k; est. margin $(3k).` read the text between the two dollars as a formula and dropped both. Amounts (`$12k`, `$(3,400)`, `$20/month`), currencies (`US$`, `5$ or 6$`) and variables (`$HOME and $PATH`) now stay text. Formulas still draw, those that start with a number included (`$3x$`, `$(3+x)^2$`) (#41).
+- **A finished message no longer gains a dollar.** `$3x$ is nice` and `$(3,400) for Costco.` ended with a `$` nobody wrote, and marks after such a dollar stayed open while streaming.
+- **A tilde that means "about" stays a tilde.** `~$300k-~$400k`, `~5-~10` and a line ending in `~20%` became subscripts. `H~2~O` and `x~n~` still are.
+- **A component named in inline code no longer gains a closing tag.** ``We render `<Note>` here.`` showed a stray `</Note>`. An allowed HTML element that never closes (`<img>`, `<br>`) no longer gains one either (#35, #36, thanks @MathiasWP).
+- **The fullscreen rule only reaches what Streamdown expands.** Any element of the page with `data-expanded="true"` was pinned over the whole window (#38, #39, thanks @NickSpag).
+- **A wrapped line starts at the left edge while the text animates.** A space could be carried to the start of the next line (#42, thanks @stickerdaniel).
+
+The parser entry grows by about 520 B gzip.
+
 ## 5.1.1
 
 ### 🔒 Security

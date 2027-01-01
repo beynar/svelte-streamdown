@@ -22,7 +22,8 @@ on:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    # Playwright 1.55 does not know the image `ubuntu-latest` now points to (26.04).
+    runs-on: ubuntu-24.04
     permissions:
       # Required for npm trusted publishing (OIDC) and provenance attestation.
       id-token: write

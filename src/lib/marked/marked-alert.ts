@@ -29,7 +29,9 @@ export const markedAlert: Extension = {
 	tokenizer(this, src) {
 		const cap = defaultTokenizer.rules.block.blockquote.exec(src);
 		if (cap) {
-			const blockquoteToken = defaultTokenizer.blockquote(src);
+			// A Lexer emits the `def` of a label only once, so every quote gets its own.
+			const { tokenizer } = new Lexer({ gfm: true }).options;
+			const blockquoteToken = tokenizer!.blockquote(src);
 			blockquoteToken && processAlertToken(blockquoteToken, this.lexer.options.tokenizer!);
 			return blockquoteToken;
 		}

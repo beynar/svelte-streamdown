@@ -200,6 +200,30 @@ describe('tokenization', () => {
 		expect(delTokens.length).toBe(1);
 		expect(delTokens[0].text).toBe('crossed out');
 	});
+
+	test('should resolve a reference defined in the blockquote every time it is parsed', () => {
+		const input = '> Read [the docs][docs].\n>\n> [docs]: https://example.com';
+
+		for (let i = 0; i < 2; i++) {
+			const blockquoteToken = getFirstTokenByType(lex(input), 'blockquote');
+			const paragraphToken = getFirstTokenByType(blockquoteToken.tokens, 'paragraph');
+			const linkToken = getFirstTokenByType(paragraphToken.tokens, 'link');
+
+			expect(linkToken?.href).toBe('https://example.com');
+		}
+	});
+
+	test('should resolve a reference defined in a nested blockquote', () => {
+		const tokens = lex(
+			'> Outer\n>\n> > Read [the docs][nested].\n> >\n> > [nested]: https://example.com'
+		);
+		const outerToken = getFirstTokenByType(tokens, 'blockquote');
+		const nestedToken = getFirstTokenByType(outerToken.tokens, 'blockquote');
+		const paragraphToken = getFirstTokenByType(nestedToken.tokens, 'paragraph');
+		const linkToken = getFirstTokenByType(paragraphToken.tokens, 'link');
+
+		expect(linkToken?.href).toBe('https://example.com');
+	});
 });
 
 describe('incomplete markdown', () => {
